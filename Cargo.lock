@@ -4,11 +4,11 @@ version = 4
 
 [[package]]
 name = "blur-core"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "obs-blur-ffi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blur-core",
 ]

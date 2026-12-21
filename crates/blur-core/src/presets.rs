@@ -28,10 +28,15 @@ pub struct BlurPreset {
     pub glass_border_width: f32,
     pub glass_border_opacity: f32,
     pub glass_sheen: f32,
+    pub mix: f32,
+    pub blend_mode: i32,
+    pub processing_scale: i32,
+    pub edge_mode: i32,
+    pub glass_prism: f32,
 }
 
 // Preset indices align with OBS dropdown (0 = Custom / no overwrite).
-pub const PRESETS: [BlurPreset; 7] = [
+pub const PRESETS: [BlurPreset; 9] = [
     // 1: Clean Webcam Depth
     BlurPreset {
         id: 1,
@@ -59,6 +64,11 @@ pub const PRESETS: [BlurPreset; 7] = [
         glass_border_width: 1.5,
         glass_border_opacity: 18.0,
         glass_sheen: 22.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 0,
+        edge_mode: 0,
+        glass_prism: 0.0,
     },
     // 2: Frosted Glass Card
     BlurPreset {
@@ -87,8 +97,13 @@ pub const PRESETS: [BlurPreset; 7] = [
         glass_border_width: 1.5,
         glass_border_opacity: 22.0,
         glass_sheen: 28.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 0,
+        edge_mode: 0,
+        glass_prism: 18.0,
     },
-    // 3: Cinema Bokeh (Hex + Highlight Bloom)
+    // 3: Cinema Bokeh (Hex + Highlight Bloom, Half-Res for smooth 60 fps)
     BlurPreset {
         id: 3,
         algorithm: 7, // Bokeh
@@ -115,6 +130,11 @@ pub const PRESETS: [BlurPreset; 7] = [
         glass_border_width: 0.0,
         glass_border_opacity: 0.0,
         glass_sheen: 0.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 1, // Half (50%)
+        edge_mode: 0,
+        glass_prism: 0.0,
     },
     // 4: Privacy Pixelate
     BlurPreset {
@@ -143,6 +163,11 @@ pub const PRESETS: [BlurPreset; 7] = [
         glass_border_width: 0.0,
         glass_border_opacity: 0.0,
         glass_sheen: 0.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 0,
+        edge_mode: 0,
+        glass_prism: 0.0,
     },
     // 5: Anime Speed Zoom
     BlurPreset {
@@ -171,6 +196,11 @@ pub const PRESETS: [BlurPreset; 7] = [
         glass_border_width: 0.0,
         glass_border_opacity: 0.0,
         glass_sheen: 0.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 0,
+        edge_mode: 0,
+        glass_prism: 0.0,
     },
     // 6: Tilt-Shift Miniature
     BlurPreset {
@@ -199,6 +229,11 @@ pub const PRESETS: [BlurPreset; 7] = [
         glass_border_width: 0.0,
         glass_border_opacity: 0.0,
         glass_sheen: 0.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 0,
+        edge_mode: 0,
+        glass_prism: 0.0,
     },
     // 7: Ghost Motion Trail
     BlurPreset {
@@ -227,6 +262,77 @@ pub const PRESETS: [BlurPreset; 7] = [
         glass_border_width: 0.0,
         glass_border_opacity: 0.0,
         glass_sheen: 0.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 0,
+        edge_mode: 0,
+        glass_prism: 0.0,
+    },
+    // 8: Dreamy Orton Glow
+    BlurPreset {
+        id: 8,
+        algorithm: 1, // Dual Kawase
+        blur_type: 0,
+        radius: 20.0,
+        quality: 1,
+        passes: 1,
+        pixel_shape: 0,
+        aperture_blades: 0,
+        bokeh_threshold: 65.0,
+        bokeh_boost: 3.5,
+        temporal_threshold: 100.0,
+        focus_width: 20.0,
+        focus_feather: 30.0,
+        mask_type: 0,
+        mask_width: 40.0,
+        mask_height: 40.0,
+        mask_corner_radius: 0.0,
+        mask_feather: 2.0,
+        glass_enabled: false,
+        glass_tint_argb: 0xFF0B_0C0E,
+        glass_tint_opacity: 0.0,
+        glass_grain: 0.0,
+        glass_border_width: 0.0,
+        glass_border_opacity: 0.0,
+        glass_sheen: 0.0,
+        mix: 48.0,
+        blend_mode: 2,       // Orton Soft-Light
+        processing_scale: 1, // Half (50%)
+        edge_mode: 0,
+        glass_prism: 0.0,
+    },
+    // 9: Prism Frosted Card
+    BlurPreset {
+        id: 9,
+        algorithm: 1, // Dual Kawase
+        blur_type: 0,
+        radius: 30.0,
+        quality: 1,
+        passes: 1,
+        pixel_shape: 0,
+        aperture_blades: 0,
+        bokeh_threshold: 65.0,
+        bokeh_boost: 3.5,
+        temporal_threshold: 100.0,
+        focus_width: 20.0,
+        focus_feather: 30.0,
+        mask_type: 2, // Rounded Rectangle
+        mask_width: 48.0,
+        mask_height: 44.0,
+        mask_corner_radius: 16.0,
+        mask_feather: 0.4,
+        glass_enabled: true,
+        glass_tint_argb: 0xFF0A_1018,
+        glass_tint_opacity: 42.0,
+        glass_grain: 26.0,
+        glass_border_width: 1.8,
+        glass_border_opacity: 32.0,
+        glass_sheen: 34.0,
+        mix: 100.0,
+        blend_mode: 0,
+        processing_scale: 0,
+        edge_mode: 0,
+        glass_prism: 48.0,
     },
 ];
 

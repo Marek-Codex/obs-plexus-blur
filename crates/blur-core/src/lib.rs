@@ -95,10 +95,10 @@ mod tests {
     }
 
     #[test]
-    fn all_seven_presets_are_distinct_and_within_limits() {
-        assert_eq!(preset_count(), 7);
+    fn all_nine_presets_are_distinct_and_within_limits() {
+        assert_eq!(preset_count(), 9);
         let mut ids = std::collections::HashSet::new();
-        for id in 1..=7u32 {
+        for id in 1..=9u32 {
             let p = get_preset(id).expect("missing preset");
             assert!(ids.insert(p.id));
             assert!((0..=7).contains(&p.algorithm));
@@ -109,6 +109,11 @@ mod tests {
             assert!((0.0..=100.0).contains(&p.glass_tint_opacity));
             assert!((0.0..=100.0).contains(&p.glass_grain));
             assert!((0.0..=100.0).contains(&p.glass_sheen));
+            assert!((0.0..=100.0).contains(&p.mix));
+            assert!((0..=3).contains(&p.blend_mode));
+            assert!((0..=2).contains(&p.processing_scale));
+            assert!((0..=1).contains(&p.edge_mode));
+            assert!((0.0..=100.0).contains(&p.glass_prism));
         }
         assert!(get_preset(0).is_none());
         assert!(get_preset(99).is_none());
@@ -128,5 +133,22 @@ mod tests {
         assert_eq!(p.algorithm, 7);
         assert_eq!(p.aperture_blades, 6);
         assert!(p.bokeh_boost > 1.0);
+        assert_eq!(p.processing_scale, 1);
+    }
+
+    #[test]
+    fn dreamy_orton_glow_preset_config() {
+        let p = get_preset(8).expect("dreamy_orton_glow preset");
+        assert_eq!(p.blend_mode, 2);
+        assert!(p.mix < 100.0);
+        assert_eq!(p.processing_scale, 1);
+    }
+
+    #[test]
+    fn prism_frosted_card_preset_config() {
+        let p = get_preset(9).expect("prism_frosted_card preset");
+        assert!(p.glass_enabled);
+        assert!(p.glass_prism > 20.0);
+        assert_eq!(p.mask_type, 2);
     }
 }

@@ -60,6 +60,11 @@ typedef struct BlurPreset {
     float glass_border_width;
     float glass_border_opacity;
     float glass_sheen;
+    float mix;
+    int32_t blend_mode;
+    int32_t processing_scale;
+    int32_t edge_mode;
+    float glass_prism;
 } BlurPreset;
 
 bool blur_build_gaussian_kernel(float sigma, int32_t quality, BlurGaussianKernel *out);
