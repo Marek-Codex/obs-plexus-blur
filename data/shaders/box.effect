@@ -1,0 +1,56 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float2 texel_size;
+uniform float2 direction;
+uniform float radius;
+uniform float2 frame_size;
+uniform float2 blur_center;
+uniform float focus_width;
+uniform float focus_feather;
+uniform float2 focus_direction;
+
+sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+
+struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+VertData VSDefault(VertData input)
+{
+    VertData output;
+    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
+    output.uv = input.uv;
+    return output;
+}
+
+float4 box_sample(float2 uv, float2 step_dir)
+{
+    float bounded = min(radius, 64.0);
+    float4 color = image.Sample(linear_clamp, uv);
+    float total = 1.0;
+    for (int d = 1; d <= 64; d += 2) {
+        if (float(d) > bounded) break;
+        float coverage = min(2.0, bounded - float(d) + 1.0);
+        float offset = float(d) + 0.5 * max(coverage - 1.0, 0.0);
+        color += image.Sample(linear_clamp, uv + step_dir * offset) * coverage;
+        color += image.Sample(linear_clamp, uv - step_dir * offset) * coverage;
+        total += 2.0 * coverage;
+    }
+    return color / total;
+}
+
+float4 PSBox(VertData input) : TARGET { return box_sample(input.uv, texel_size * direction); }
+
+float4 PSZoom(VertData input) : TARGET
+{
+    float min_dim = max(min(frame_size.x, frame_size.y), 1.0);
+    return box_sample(input.uv, (input.uv - blur_center) * (2.0 / min_dim));
+}
+
+float4 PSTiltShift(VertData input) : TARGET
+{
+    float dist = abs(dot(input.uv * frame_size - blur_center * frame_size, focus_direction));
+    float local_amt = smoothstep(focus_width, focus_width + max(focus_feather, 0.001), dist);
+    return box_sample(input.uv, texel_size * direction * local_amt);
+}
+
+technique Draw { pass { vertex_shader = VSDefault(input); pixel_shader = PSBox(input); } }
+technique Zoom { pass { vertex_shader = VSDefault(input); pixel_shader = PSZoom(input); } }
+technique TiltShift { pass { vertex_shader = VSDefault(input); pixel_shader = PSTiltShift(input); } }

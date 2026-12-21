@@ -1,0 +1,139 @@
+// Unified final composite pass: premultiplied-alpha Masking + Background mode + Frosted Glass / Acrylic.
+
+uniform float4x4 ViewProj;
+uniform texture2d image;          // blurred result
+uniform texture2d original_image; // unblurred source
+uniform texture2d mask_image;     // optional Image / Source mask
+
+uniform int mask_type;      // 0 None, 1 Crop, 2 Rectangle, 3 Circle, 4 Source, 5 Image
+uniform int mask_channel;   // 0 alpha, 1 luminance
+uniform int mask_invert;    // 0 no, 1 yes
+
+uniform float2 frame_size;
+uniform float4 crop_inset;      // left, right, top, bottom in px
+uniform float2 shape_center;    // px
+uniform float2 shape_half_size; // px
+uniform float corner_radius;    // px
+uniform float feather;          // px
+
+// Frosted Glass / Acrylic params
+uniform int glass_enabled;
+uniform float4 glass_tint;      // rgb + opacity
+uniform float glass_grain;      // 0..1
+uniform float glass_border_w;   // px
+uniform float glass_border_a;   // 0..1
+uniform float glass_sheen;      // 0..1
+
+sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+sampler_state linear_border {
+    Filter = Linear;
+    AddressU = Border;
+    AddressV = Border;
+    BorderColor = 00000000;
+};
+
+struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+VertData VSDefault(VertData input)
+{
+    VertData output;
+    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
+    output.uv = input.uv;
+    return output;
+}
+
+float hash12(float2 p)
+{
+    float h = sin(dot(p, float2(127.1, 311.7))) * 43758.5453;
+    return abs(frac(h));
+}
+
+float rounded_box_sdf(float2 p, float2 half_size, float r)
+{
+    float2 inner = half_size - float2(r, r);
+    float2 d = abs(p) - inner;
+    return length(max(d, float2(0.0, 0.0))) + min(max(d.x, d.y), 0.0) - r;
+}
+
+float coverage_from_sdf(float dist)
+{
+    float half_f = max(feather, 0.0) * 0.5;
+    if (half_f <= 0.0001)
+        return (dist <= 0.0) ? 1.0 : 0.0;
+    return saturate(0.5 - (dist / (half_f * 2.0)));
+}
+
+// Returns float2(mask_coverage, signed_pixel_distance_inside_is_neg).
+float2 eval_mask_sdf(float2 uv)
+{
+    float2 px = uv * frame_size;
+    if (mask_type == 1) {
+        float2 tl = float2(crop_inset.x, crop_inset.z);
+        float2 br = frame_size - float2(crop_inset.y, crop_inset.w);
+        float2 c = (tl + br) * 0.5;
+        float2 hs = max((br - tl) * 0.5, float2(0.0, 0.0));
+        float d = rounded_box_sdf(px - c, hs, 0.0);
+        return float2(coverage_from_sdf(d), d);
+    }
+    if (mask_type == 2) {
+        float2 hs = max(shape_half_size, float2(0.0, 0.0));
+        float r = clamp(corner_radius, 0.0, min(hs.x, hs.y));
+        float d = rounded_box_sdf(px - shape_center, hs, r);
+        return float2(coverage_from_sdf(d), d);
+    }
+    if (mask_type == 3) {
+        float2 hs = max(shape_half_size, float2(1.0, 1.0));
+        float ud = length((px - shape_center) / hs);
+        float d = (ud - 1.0) * min(hs.x, hs.y);
+        return float2(coverage_from_sdf(d), d);
+    }
+    if (mask_type == 4 || mask_type == 5) {
+        float4 m = mask_image.Sample(linear_border, uv);
+        float3 rgb = (mask_channel == 1 && m.a > 0.0001) ? (m.rgb / m.a) : m.rgb;
+        float v = (mask_channel == 1) ? dot(rgb, float3(0.299, 0.587, 0.114)) : m.a;
+        return float2(saturate(v), (0.5 - v) * 8.0);
+    }
+    return float2(1.0, -100.0);
+}
+
+float4 PSComposite(VertData input) : TARGET
+{
+    float4 blurred = image.Sample(linear_clamp, input.uv);
+    float4 original = original_image.Sample(linear_clamp, input.uv);
+    float2 ms = eval_mask_sdf(input.uv);
+    float mask = (mask_invert != 0) ? (1.0 - ms.x) : ms.x;
+    float sdf = (mask_invert != 0) ? -ms.y : ms.y;
+
+    if (glass_enabled != 0 && mask > 0.001) {
+        // Tint blend (premultiplied-safe)
+        float ta = saturate(glass_tint.a);
+        blurred.rgb = lerp(blurred.rgb, glass_tint.rgb * blurred.a, ta);
+
+        // Static frosted acrylic micro-grain
+        if (glass_grain > 0.001) {
+            float g = (hash12(floor(input.uv * frame_size)) - 0.5) * 0.14 * glass_grain;
+            blurred.rgb = saturate(blurred.rgb + float3(g, g, g) * blurred.a);
+        }
+
+        // Subtle top-edge specular sheen
+        if (glass_sheen > 0.001) {
+            float top_band = 1.0 - saturate(input.uv.y * 2.2);
+            if (mask_type == 2 || mask_type == 3) {
+                float local_y = ((input.uv.y * frame_size.y) - (shape_center.y - shape_half_size.y)) /
+                                max(shape_half_size.y * 2.0, 1.0);
+                top_band = 1.0 - saturate(local_y * 2.2);
+            }
+            float s = top_band * top_band * glass_sheen * 0.20;
+            blurred.rgb = saturate(blurred.rgb + float3(s, s, s) * blurred.a);
+        }
+
+        // Crisp inner glass hairline border along analytic mask edge
+        if (glass_border_w > 0.05 && glass_border_a > 0.001 && (mask_type == 1 || mask_type == 2 || mask_type == 3)) {
+            float edge = 1.0 - smoothstep(0.0, max(glass_border_w, 0.5), abs(sdf + glass_border_w * 0.5));
+            blurred.rgb = saturate(blurred.rgb + float3(1.0, 1.0, 1.0) * (edge * glass_border_a * blurred.a));
+        }
+    }
+
+    return lerp(original, blurred, mask);
+}
+
+technique Draw { pass { vertex_shader = VSDefault(input); pixel_shader = PSComposite(input); } }

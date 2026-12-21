@@ -1,0 +1,53 @@
+// Edge-aware bilateral smoothing (premultiplied-alpha safe color distance).
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float2 texel_size;
+uniform float2 direction;
+uniform float radius;
+uniform int sample_count;
+uniform float edge_tolerance;
+
+sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+
+struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+VertData VSDefault(VertData input)
+{
+    VertData output;
+    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
+    output.uv = input.uv;
+    return output;
+}
+
+float3 unpremul(float4 c)
+{
+    return (c.a > 0.0001) ? (c.rgb / c.a) : float3(0.0, 0.0, 0.0);
+}
+
+float4 PSBilateral(VertData input) : TARGET
+{
+    float4 center = image.Sample(linear_clamp, input.uv);
+    float3 center_rgb = unpremul(center);
+    float4 color = center;
+    float total = 1.0;
+    float sigma = max(radius * 0.5, 0.5);
+    float color_sigma = max(edge_tolerance, 0.005);
+    for (int i = 1; i <= 24; ++i) {
+        if (i > sample_count) break;
+        float offset = radius * float(i) / float(max(sample_count, 1));
+        float spatial = exp(-0.5 * offset * offset / (sigma * sigma));
+        float4 pos = image.Sample(linear_clamp, input.uv + texel_size * direction * offset);
+        float4 neg = image.Sample(linear_clamp, input.uv - texel_size * direction * offset);
+        float3 dp = unpremul(pos) - center_rgb;
+        float3 dn = unpremul(neg) - center_rgb;
+        float da_p = pos.a - center.a;
+        float da_n = neg.a - center.a;
+        float wp = spatial * exp(-(dot(dp, dp) + da_p * da_p) / (2.0 * color_sigma * color_sigma));
+        float wn = spatial * exp(-(dot(dn, dn) + da_n * da_n) / (2.0 * color_sigma * color_sigma));
+        color += pos * wp + neg * wn;
+        total += wp + wn;
+    }
+    return color / max(total, 0.00001);
+}
+
+technique Draw { pass { vertex_shader = VSDefault(input); pixel_shader = PSBilateral(input); } }

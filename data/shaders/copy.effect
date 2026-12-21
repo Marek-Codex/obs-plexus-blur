@@ -1,0 +1,31 @@
+uniform float4x4 ViewProj;
+// Deliberately not named `image` (reserved by obs_source_process_filter_end).
+uniform texture2d filtered_image;
+uniform texture2d bg_image;
+
+sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+
+struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+VertData VSDefault(VertData input)
+{
+    VertData output;
+    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
+    output.uv = input.uv;
+    return output;
+}
+
+float4 PSCopy(VertData input) : TARGET
+{
+    return filtered_image.Sample(linear_clamp, input.uv);
+}
+
+// Premultiplied source-over merge: fg + bg * (1 - fg.a).
+float4 PSPreComposite(VertData input) : TARGET
+{
+    float4 fg = filtered_image.Sample(linear_clamp, input.uv);
+    float4 bg = bg_image.Sample(linear_clamp, input.uv);
+    return float4(fg.rgb + bg.rgb * (1.0 - fg.a), saturate(fg.a + bg.a * (1.0 - fg.a)));
+}
+
+technique Draw { pass { vertex_shader = VSDefault(input); pixel_shader = PSCopy(input); } }
+technique PreComposite { pass { vertex_shader = VSDefault(input); pixel_shader = PSPreComposite(input); } }

@@ -1,0 +1,219 @@
+// Plexus Blur v1.0.0 — Core Gaussian, Dual Kawase, Mix & Cinema Bokeh shader (zero dead code).
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d second_image;
+uniform float2 texel_size;
+uniform float2 direction;
+uniform float radius;
+uniform float center_weight;
+uniform int pair_count;
+uniform float4 sample_offsets[32];
+uniform float4 sample_weights[32];
+uniform float mix_ratio;
+uniform float2 frame_size;
+uniform int sample_count;
+uniform float4 bokeh_offsets[32];
+uniform int aperture_blades;
+uniform float aperture_rotation;
+uniform float bokeh_threshold;
+uniform float bokeh_boost;
+uniform float2 blur_center;
+uniform float focus_width;
+uniform float focus_feather;
+uniform float2 focus_direction;
+
+sampler_state linear_clamp {
+    Filter = Linear;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+struct VertData {
+    float4 pos : POSITION;
+    float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData input)
+{
+    VertData output;
+    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
+    output.uv = input.uv;
+    return output;
+}
+
+float4 PSGaussian(VertData input) : TARGET
+{
+    float4 color = image.Sample(linear_clamp, input.uv) * center_weight;
+    for (int index = 0; index < pair_count; ++index) {
+        float offset = sample_offsets[index / 4][index % 4];
+        float weight = sample_weights[index / 4][index % 4];
+        float2 sample_step = texel_size * direction * offset;
+        color += image.Sample(linear_clamp, input.uv + sample_step) * weight;
+        color += image.Sample(linear_clamp, input.uv - sample_step) * weight;
+    }
+    return color;
+}
+
+float4 PSGaussianMotion(VertData input) : TARGET
+{
+    float4 color = image.Sample(linear_clamp, input.uv) * center_weight;
+    float total = center_weight;
+    for (int index = 0; index < pair_count; ++index) {
+        float offset = sample_offsets[index / 4][index % 4];
+        float weight = sample_weights[index / 4][index % 4];
+        color += image.Sample(linear_clamp, input.uv - texel_size * direction * offset) * weight;
+        total += weight;
+    }
+    return color / max(total, 0.00001);
+}
+
+float4 PSGaussianZoom(VertData input) : TARGET
+{
+    float min_dim = max(min(frame_size.x, frame_size.y), 1.0);
+    float2 radial = input.uv - blur_center;
+    float4 color = image.Sample(linear_clamp, input.uv) * center_weight;
+    for (int index = 0; index < pair_count; ++index) {
+        float offset = sample_offsets[index / 4][index % 4];
+        float weight = sample_weights[index / 4][index % 4];
+        float2 sample_step = radial * (2.0 * offset / min_dim);
+        color += image.Sample(linear_clamp, input.uv + sample_step) * weight;
+        color += image.Sample(linear_clamp, input.uv - sample_step) * weight;
+    }
+    return color;
+}
+
+float4 PSGaussianSpin(VertData input) : TARGET
+{
+    float2 pixel_delta = (input.uv - blur_center) * frame_size;
+    float len = max(length(pixel_delta), 0.0001);
+    float2 tangent_uv = float2(-pixel_delta.y, pixel_delta.x) / (len * max(frame_size, float2(1.0, 1.0)));
+    float4 color = image.Sample(linear_clamp, input.uv) * center_weight;
+    for (int index = 0; index < pair_count; ++index) {
+        float offset = sample_offsets[index / 4][index % 4];
+        float weight = sample_weights[index / 4][index % 4];
+        float2 sample_step = tangent_uv * offset;
+        color += image.Sample(linear_clamp, input.uv + sample_step) * weight;
+        color += image.Sample(linear_clamp, input.uv - sample_step) * weight;
+    }
+    return color;
+}
+
+float4 PSGaussianTiltShift(VertData input) : TARGET
+{
+    float2 pixel_pos = input.uv * frame_size;
+    float2 center_px = blur_center * frame_size;
+    float dist = abs(dot(pixel_pos - center_px, focus_direction));
+    float local_amt = smoothstep(focus_width, focus_width + max(focus_feather, 0.001), dist);
+    float4 color = image.Sample(linear_clamp, input.uv) * center_weight;
+    for (int index = 0; index < pair_count; ++index) {
+        float offset = sample_offsets[index / 4][index % 4];
+        float weight = sample_weights[index / 4][index % 4];
+        float2 sample_step = texel_size * direction * offset * local_amt;
+        color += image.Sample(linear_clamp, input.uv + sample_step) * weight;
+        color += image.Sample(linear_clamp, input.uv - sample_step) * weight;
+    }
+    return color;
+}
+
+float4 PSGaussianRadialFocus(VertData input) : TARGET
+{
+    float dist = length((input.uv - blur_center) * frame_size);
+    float local_amt = smoothstep(focus_width, focus_width + max(focus_feather, 0.001), dist);
+    float4 color = image.Sample(linear_clamp, input.uv) * center_weight;
+    for (int index = 0; index < pair_count; ++index) {
+        float offset = sample_offsets[index / 4][index % 4];
+        float weight = sample_weights[index / 4][index % 4];
+        float2 sample_step = texel_size * direction * offset * local_amt;
+        color += image.Sample(linear_clamp, input.uv + sample_step) * weight;
+        color += image.Sample(linear_clamp, input.uv - sample_step) * weight;
+    }
+    return color;
+}
+
+float4 PSKawaseDown(VertData input) : TARGET
+{
+    float2 offset = texel_size * radius;
+    float4 color = image.Sample(linear_clamp, input.uv) * 4.0;
+    color += image.Sample(linear_clamp, input.uv + float2(-offset.x, -offset.y));
+    color += image.Sample(linear_clamp, input.uv + float2( offset.x, -offset.y));
+    color += image.Sample(linear_clamp, input.uv + float2(-offset.x,  offset.y));
+    color += image.Sample(linear_clamp, input.uv + float2( offset.x,  offset.y));
+    return color * 0.125;
+}
+
+float4 PSKawaseUp(VertData input) : TARGET
+{
+    float2 half_off = texel_size * 0.5;
+    float2 full_off = texel_size;
+    float4 color = image.Sample(linear_clamp, input.uv + float2(-full_off.x, 0.0));
+    color += image.Sample(linear_clamp, input.uv + float2( full_off.x, 0.0));
+    color += image.Sample(linear_clamp, input.uv + float2(0.0, -full_off.y));
+    color += image.Sample(linear_clamp, input.uv + float2(0.0,  full_off.y));
+    color += image.Sample(linear_clamp, input.uv + float2(-half_off.x, -half_off.y)) * 2.0;
+    color += image.Sample(linear_clamp, input.uv + float2( half_off.x, -half_off.y)) * 2.0;
+    color += image.Sample(linear_clamp, input.uv + float2(-half_off.x,  half_off.y)) * 2.0;
+    color += image.Sample(linear_clamp, input.uv + float2( half_off.x,  half_off.y)) * 2.0;
+    return color / 12.0;
+}
+
+float4 PSMix(VertData input) : TARGET
+{
+    float4 first = image.Sample(linear_clamp, input.uv);
+    float4 second = second_image.Sample(linear_clamp, input.uv);
+    return lerp(first, second, saturate(mix_ratio));
+}
+
+float2 get_bokeh_offset(int index)
+{
+    float4 packed = bokeh_offsets[index / 2];
+    return (index % 2 == 0) ? packed.xy : packed.zw;
+}
+
+float2 shape_aperture(float2 offset)
+{
+    if (aperture_blades < 3)
+        return offset;
+    const float pi = 3.14159265358979323846;
+    const float two_pi = 6.28318530717958647692;
+    float blades = float(aperture_blades);
+    float sector = two_pi / blades;
+    float half_sector = 0.5 * sector;
+    float ang = atan2(offset.y, offset.x) + aperture_rotation;
+    float local_ang = ang - sector * floor((ang + half_sector) / sector);
+    float boundary = cos(pi / blades) / max(cos(local_ang), 0.001);
+    return offset * boundary;
+}
+
+// Highlight-weighted cinema bokeh: bright lights bloom into crisp circular/polygonal discs.
+float4 PSBokeh(VertData input) : TARGET
+{
+    float4 accum = float4(0.0, 0.0, 0.0, 0.0);
+    float wsum = 0.0;
+    float thresh = saturate(bokeh_threshold);
+    float boost = max(bokeh_boost, 0.0);
+    for (int index = 0; index < 64; ++index) {
+        if (index >= sample_count)
+            break;
+        float2 offset = shape_aperture(get_bokeh_offset(index));
+        float4 s = image.Sample(linear_clamp, input.uv + offset * texel_size * radius);
+        float3 rgb = (s.a > 0.0001) ? (s.rgb / s.a) : s.rgb;
+        float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+        float over = max(luma - thresh, 0.0);
+        float w = 1.0 + boost * (over * over);
+        accum += s * w;
+        wsum += w;
+    }
+    return accum / max(wsum, 0.00001);
+}
+
+technique Gaussian { pass { vertex_shader = VSDefault(input); pixel_shader = PSGaussian(input); } }
+technique GaussianMotion { pass { vertex_shader = VSDefault(input); pixel_shader = PSGaussianMotion(input); } }
+technique GaussianZoom { pass { vertex_shader = VSDefault(input); pixel_shader = PSGaussianZoom(input); } }
+technique GaussianSpin { pass { vertex_shader = VSDefault(input); pixel_shader = PSGaussianSpin(input); } }
+technique GaussianTiltShift { pass { vertex_shader = VSDefault(input); pixel_shader = PSGaussianTiltShift(input); } }
+technique GaussianRadialFocus { pass { vertex_shader = VSDefault(input); pixel_shader = PSGaussianRadialFocus(input); } }
+technique KawaseDown { pass { vertex_shader = VSDefault(input); pixel_shader = PSKawaseDown(input); } }
+technique KawaseUp { pass { vertex_shader = VSDefault(input); pixel_shader = PSKawaseUp(input); } }
+technique Mix { pass { vertex_shader = VSDefault(input); pixel_shader = PSMix(input); } }
+technique Bokeh { pass { vertex_shader = VSDefault(input); pixel_shader = PSBokeh(input); } }

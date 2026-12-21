@@ -1,0 +1,30 @@
+uniform float4x4 ViewProj;
+uniform texture2d current_image;
+uniform texture2d history_image;
+uniform float persistence;
+uniform float rejection_threshold;
+
+sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+
+struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+VertData VSDefault(VertData input)
+{
+    VertData output;
+    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
+    output.uv = input.uv;
+    return output;
+}
+
+float4 PSTemporal(VertData input) : TARGET
+{
+    float4 current = current_image.Sample(linear_clamp, input.uv);
+    float4 history = history_image.Sample(linear_clamp, input.uv);
+    float diff = length(current.rgb - history.rgb);
+    float thresh = max(rejection_threshold, 0.001);
+    float accept = (rejection_threshold >= 0.999)
+                       ? 1.0
+                       : (1.0 - smoothstep(thresh, thresh * 1.5, diff));
+    return lerp(current, history, saturate(persistence) * accept);
+}
+
+technique Draw { pass { vertex_shader = VSDefault(input); pixel_shader = PSTemporal(input); } }

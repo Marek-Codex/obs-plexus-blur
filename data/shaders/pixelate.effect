@@ -1,0 +1,131 @@
+// Six-shape Pixelate shader: Square, Hexagon, Circle, Triangle, Diamond, Voronoi.
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform float radius;
+uniform float2 frame_size;
+uniform int pixel_shape;
+uniform float pixel_smoothing;
+uniform float2 rotation;
+
+#define SHAPE_SQUARE   0
+#define SHAPE_HEXAGON  1
+#define SHAPE_CIRCLE   2
+#define SHAPE_TRIANGLE 3
+#define SHAPE_DIAMOND  4
+#define SHAPE_VORONOI  5
+
+sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+
+VertData VSDefault(VertData input)
+{
+    VertData output;
+    output.pos = mul(float4(input.pos.xyz, 1.0), ViewProj);
+    output.uv = input.uv;
+    return output;
+}
+
+float2 rotate_pos(float2 p, float2 rot)
+{
+    return float2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x);
+}
+
+float3 cube_round(float3 cube)
+{
+    float3 r = floor(cube + 0.5);
+    float3 d = abs(r - cube);
+    if (d.x > d.y && d.x > d.z)
+        r.x = -r.y - r.z;
+    else if (d.y > d.z)
+        r.y = -r.x - r.z;
+    else
+        r.z = -r.x - r.y;
+    return r;
+}
+
+float2 nearest_hex_center(float2 p, float cell_r)
+{
+    const float root3 = 1.7320508075688772;
+    float q = (root3 / 3.0 * p.x - p.y / 3.0) / cell_r;
+    float r = (2.0 / 3.0 * p.y) / cell_r;
+    float3 c = cube_round(float3(q, -q - r, r));
+    return float2(cell_r * root3 * (c.x + c.z * 0.5), cell_r * 1.5 * c.z);
+}
+
+float2 nearest_triangle_center(float2 p, float cell_size)
+{
+    float2 cell = floor(p / cell_size);
+    float2 local = p / cell_size - cell;
+    float2 cell_centroid = (local.x + local.y > 1.0)
+                               ? float2(2.0 / 3.0, 2.0 / 3.0)
+                               : float2(1.0 / 3.0, 1.0 / 3.0);
+    return (cell + cell_centroid) * cell_size;
+}
+
+float2 nearest_diamond_center(float2 p, float cell_size)
+{
+    const float k = 0.70710678118654752;
+    float2 rot = float2(p.x * k - p.y * k, p.x * k + p.y * k);
+    float2 snap = (floor(rot / cell_size) + 0.5) * cell_size;
+    return float2(snap.x * k + snap.y * k, -snap.x * k + snap.y * k);
+}
+
+float2 hash22(float2 p)
+{
+    float3 p3 = frac(float3(p.x, p.y, p.x) * float3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, float3(p3.y, p3.z, p3.x) + 33.33);
+    return frac((float2(p3.x, p3.x) + float2(p3.y, p3.z)) * float2(p3.z, p3.y));
+}
+
+float2 nearest_voronoi_center(float2 p, float cell_size)
+{
+    float2 cell = floor(p / cell_size);
+    float2 best = p;
+    float best_d = 1e20;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            float2 n = cell + float2(float(x), float(y));
+            float2 seed = (n + 0.15 + 0.70 * hash22(n)) * cell_size;
+            float2 delta = seed - p;
+            float d2 = dot(delta, delta);
+            if (d2 < best_d) {
+                best_d = d2;
+                best = seed;
+            }
+        }
+    }
+    return best;
+}
+
+float4 PSPixelate(VertData input) : TARGET
+{
+    float cell_size = max(radius, 2.0);
+    float2 center = frame_size * 0.5;
+    float2 pos = rotate_pos(input.uv * frame_size - center, rotation);
+    float2 cell_center;
+    if (pixel_shape == SHAPE_HEXAGON)
+        cell_center = nearest_hex_center(pos, cell_size * 0.5);
+    else if (pixel_shape == SHAPE_TRIANGLE)
+        cell_center = nearest_triangle_center(pos, cell_size);
+    else if (pixel_shape == SHAPE_DIAMOND)
+        cell_center = nearest_diamond_center(pos, cell_size);
+    else if (pixel_shape == SHAPE_VORONOI)
+        cell_center = nearest_voronoi_center(pos, cell_size);
+    else
+        cell_center = (floor(pos / cell_size) + 0.5) * cell_size;
+
+    float2 inv_rot = float2(rotation.x, -rotation.y);
+    float2 sample_uv = (rotate_pos(cell_center, inv_rot) + center) / max(frame_size, float2(1.0, 1.0));
+    float4 color = image.Sample(linear_clamp, saturate(sample_uv));
+
+    if (pixel_shape == SHAPE_CIRCLE) {
+        float dist = length(pos - cell_center);
+        float cr = cell_size * 0.5;
+        float feather = max(cr * pixel_smoothing, 0.001);
+        color *= 1.0 - smoothstep(cr - feather, cr, dist);
+    }
+    return color;
+}
+
+technique Draw { pass { vertex_shader = VSDefault(input); pixel_shader = PSPixelate(input); } }
