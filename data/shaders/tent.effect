@@ -3,8 +3,15 @@ uniform texture2d image;
 uniform float2 texel_size;
 uniform float2 direction;
 uniform float radius;
+uniform int edge_mode; // 0 Clamp, 1 Transparent
 
 sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+sampler_state linear_border {
+    Filter = Linear;
+    AddressU = Border;
+    AddressV = Border;
+    BorderColor = 00000000;
+};
 
 struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 VertData VSDefault(VertData input)
@@ -15,11 +22,16 @@ VertData VSDefault(VertData input)
     return output;
 }
 
+float4 sample_img(texture2d tex, float2 uv)
+{
+    return (edge_mode != 0) ? tex.Sample(linear_border, uv) : tex.Sample(linear_clamp, uv);
+}
+
 float4 PSTent(VertData input) : TARGET
 {
     float bounded = min(radius, 64.0);
     float center_val = bounded + 1.0;
-    float4 color = image.Sample(linear_clamp, input.uv) * center_val;
+    float4 color = sample_img(image, input.uv) * center_val;
     float total = center_val;
     for (int d = 1; d <= 64; d += 2) {
         if (float(d) > bounded) break;
@@ -28,8 +40,8 @@ float4 PSTent(VertData input) : TARGET
         float comb = w1 + w2;
         float offset = (float(d) * w1 + float(d + 1) * w2) / max(comb, 0.00001);
         float2 s = texel_size * direction * offset;
-        color += image.Sample(linear_clamp, input.uv + s) * comb;
-        color += image.Sample(linear_clamp, input.uv - s) * comb;
+        color += sample_img(image, input.uv + s) * comb;
+        color += sample_img(image, input.uv - s) * comb;
         total += 2.0 * comb;
     }
     return color / total;
@@ -39,7 +51,7 @@ float4 PSTentMotion(VertData input) : TARGET
 {
     float bounded = min(radius, 64.0);
     float center_val = bounded + 1.0;
-    float4 color = image.Sample(linear_clamp, input.uv) * center_val;
+    float4 color = sample_img(image, input.uv) * center_val;
     float total = center_val;
     for (int d = 1; d <= 64; d += 2) {
         if (float(d) > bounded) break;
@@ -47,7 +59,7 @@ float4 PSTentMotion(VertData input) : TARGET
         float w2 = max(bounded - float(d), 0.0);
         float comb = w1 + w2;
         float offset = (float(d) * w1 + float(d + 1) * w2) / max(comb, 0.00001);
-        color += image.Sample(linear_clamp, input.uv - texel_size * direction * offset) * comb;
+        color += sample_img(image, input.uv - texel_size * direction * offset) * comb;
         total += comb;
     }
     return color / total;

@@ -1,13 +1,18 @@
-// Unified final composite pass: premultiplied-alpha Masking + Background mode + Frosted Glass / Acrylic.
+// Unified final composite pass (v1.1.0):
+// Premultiplied-alpha Masking + Blend Modes + Opacity Mix + Frosted Glass / Prism Fringe + Preview Overlay.
 
 uniform float4x4 ViewProj;
 uniform texture2d image;          // blurred result
 uniform texture2d original_image; // unblurred source
 uniform texture2d mask_image;     // optional Image / Source mask
 
+uniform int mask_enabled;   // 0 off, 1 on
 uniform int mask_type;      // 0 None, 1 Crop, 2 Rectangle, 3 Circle, 4 Source, 5 Image
 uniform int mask_channel;   // 0 alpha, 1 luminance
 uniform int mask_invert;    // 0 no, 1 yes
+
+uniform float mix_amount;   // 0..1 global opacity / mix
+uniform int blend_mode;     // 0 Normal, 1 Dreamy Glow (Screen), 2 Orton Soft-Light, 3 Lighten
 
 uniform float2 frame_size;
 uniform float4 crop_inset;      // left, right, top, bottom in px
@@ -23,6 +28,14 @@ uniform float glass_grain;      // 0..1
 uniform float glass_border_w;   // px
 uniform float glass_border_a;   // 0..1
 uniform float glass_sheen;      // 0..1
+uniform float glass_prism;      // 0..1 chromatic aberration / prism fringe
+
+// Visual Mask / Focus Overlay params
+uniform int preview_overlay;    // 0 Off, 1 Mask, 2 TiltShift, 3 RadialFocus
+uniform float2 focus_center;    // UV 0..1
+uniform float focus_width;      // px
+uniform float focus_feather;    // px
+uniform float2 focus_direction; // unit normal
 
 sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
 sampler_state linear_border {
@@ -65,6 +78,8 @@ float coverage_from_sdf(float dist)
 // Returns float2(mask_coverage, signed_pixel_distance_inside_is_neg).
 float2 eval_mask_sdf(float2 uv)
 {
+    if (mask_enabled == 0)
+        return float2(1.0, -100.0);
     float2 px = uv * frame_size;
     if (mask_type == 1) {
         float2 tl = float2(crop_inset.x, crop_inset.z);
@@ -95,15 +110,68 @@ float2 eval_mask_sdf(float2 uv)
     return float2(1.0, -100.0);
 }
 
+float3 soft_light_channel(float3 a, float3 b)
+{
+    float3 ac = saturate(a);
+    float3 bc = saturate(b);
+    float3 lo = 2.0 * ac * bc + ac * ac * (1.0 - 2.0 * bc);
+    float3 hi = sqrt(max(ac, float3(0.0, 0.0, 0.0))) * (2.0 * bc - 1.0) + 2.0 * ac * (1.0 - bc);
+    return lerp(lo, hi, step(0.5, bc));
+}
+
+float4 apply_blend_mode(float4 orig, float4 blur)
+{
+    if (blend_mode == 0)
+        return blur;
+
+    float3 orig_rgb = (orig.a > 0.0001) ? (orig.rgb / orig.a) : float3(0.0, 0.0, 0.0);
+    float3 blur_rgb = (blur.a > 0.0001) ? (blur.rgb / blur.a) : float3(0.0, 0.0, 0.0);
+    float out_a = max(orig.a, blur.a);
+    float3 blended = blur_rgb;
+
+    if (blend_mode == 1) {
+        // Dreamy Glow / Screen
+        blended = 1.0 - (1.0 - orig_rgb) * (1.0 - blur_rgb);
+    } else if (blend_mode == 2) {
+        // Orton Soft-Light + Screen bloom
+        float3 lifted = saturate(blur_rgb * 1.15);
+        float3 sl = soft_light_channel(orig_rgb, lifted);
+        float3 sc = 1.0 - (1.0 - saturate(orig_rgb)) * (1.0 - lifted);
+        blended = lerp(sl, sc, 0.35);
+    } else if (blend_mode == 3) {
+        // Lighten
+        blended = max(orig_rgb, blur_rgb);
+    }
+
+    return float4(blended * out_a, out_a);
+}
+
 float4 PSComposite(VertData input) : TARGET
 {
     float4 blurred = image.Sample(linear_clamp, input.uv);
     float4 original = original_image.Sample(linear_clamp, input.uv);
     float2 ms = eval_mask_sdf(input.uv);
-    float mask = (mask_invert != 0) ? (1.0 - ms.x) : ms.x;
-    float sdf = (mask_invert != 0) ? -ms.y : ms.y;
+    float mask = (mask_enabled != 0 && mask_invert != 0) ? (1.0 - ms.x) : ms.x;
+    float sdf = (mask_enabled != 0 && mask_invert != 0) ? -ms.y : ms.y;
 
+    // Optional Frosted Glass / Acrylic styling (including chromatic prism fringe).
     if (glass_enabled != 0 && mask > 0.001) {
+        if (glass_prism > 0.001) {
+            float2 safe_size = max(frame_size, float2(1.0, 1.0));
+            float2 ref_center = (mask_enabled != 0 && (mask_type == 2 || mask_type == 3))
+                                    ? (shape_center / safe_size)
+                                    : float2(0.5, 0.5);
+            float2 radial = input.uv - ref_center;
+            float rlen = length(radial);
+            float2 rdir = (rlen > 0.0001) ? (radial / rlen) : float2(0.0, 0.0);
+            // Slightly stronger dispersion toward the edges of the card/frame.
+            float2 shift = rdir * (glass_prism * 3.0 * (0.4 + rlen * 1.2)) / safe_size;
+            float r = image.Sample(linear_clamp, input.uv + shift).r;
+            float b = image.Sample(linear_clamp, input.uv - shift).b;
+            blurred.r = r;
+            blurred.b = b;
+        }
+
         // Tint blend (premultiplied-safe)
         float ta = saturate(glass_tint.a);
         blurred.rgb = lerp(blurred.rgb, glass_tint.rgb * blurred.a, ta);
@@ -117,7 +185,7 @@ float4 PSComposite(VertData input) : TARGET
         // Subtle top-edge specular sheen
         if (glass_sheen > 0.001) {
             float top_band = 1.0 - saturate(input.uv.y * 2.2);
-            if (mask_type == 2 || mask_type == 3) {
+            if (mask_enabled != 0 && (mask_type == 2 || mask_type == 3)) {
                 float local_y = ((input.uv.y * frame_size.y) - (shape_center.y - shape_half_size.y)) /
                                 max(shape_half_size.y * 2.0, 1.0);
                 top_band = 1.0 - saturate(local_y * 2.2);
@@ -127,13 +195,46 @@ float4 PSComposite(VertData input) : TARGET
         }
 
         // Crisp inner glass hairline border along analytic mask edge
-        if (glass_border_w > 0.05 && glass_border_a > 0.001 && (mask_type == 1 || mask_type == 2 || mask_type == 3)) {
+        if (mask_enabled != 0 && glass_border_w > 0.05 && glass_border_a > 0.001 &&
+            (mask_type == 1 || mask_type == 2 || mask_type == 3)) {
             float edge = 1.0 - smoothstep(0.0, max(glass_border_w, 0.5), abs(sdf + glass_border_w * 0.5));
             blurred.rgb = saturate(blurred.rgb + float3(1.0, 1.0, 1.0) * (edge * glass_border_a * blurred.a));
         }
     }
 
-    return lerp(original, blurred, mask);
+    float4 effect_col = apply_blend_mode(original, blurred);
+    float final_mask = saturate(mask * saturate(mix_amount));
+    float4 out_col = lerp(original, effect_col, final_mask);
+
+    // Optional Plexus cyan (#3CA0FF) visual guide overlay for Mask / Tilt-Shift / Radial Focus.
+    if (preview_overlay != 0) {
+        const float3 cyan = float3(0.235, 0.627, 1.0);
+        if (preview_overlay == 1) {
+            float line_a = 0.0;
+            if (mask_enabled != 0 && (mask_type == 1 || mask_type == 2 || mask_type == 3)) {
+                line_a = 1.0 - smoothstep(0.5, 2.0, abs(sdf));
+            } else if (mask_enabled != 0) {
+                line_a = smoothstep(0.40, 0.50, mask) * (1.0 - smoothstep(0.50, 0.60, mask));
+            }
+            out_col.rgb = lerp(out_col.rgb, cyan, 0.22 * mask + line_a * 0.85);
+            out_col.a = max(out_col.a, 0.25 * mask + line_a * 0.85);
+        } else if (preview_overlay == 2 || preview_overlay == 3) {
+            float2 px = input.uv * frame_size;
+            float2 cpx = focus_center * frame_size;
+            float dist = (preview_overlay == 2)
+                             ? abs(dot(px - cpx, focus_direction))
+                             : length(px - cpx);
+            float outer = focus_width + max(focus_feather, 0.001);
+            float zone = smoothstep(focus_width, outer, dist);
+            float inner_line = 1.0 - smoothstep(0.5, 2.0, abs(dist - focus_width));
+            float outer_line = 1.0 - smoothstep(0.5, 2.0, abs(dist - outer));
+            float guides = max(inner_line, outer_line);
+            out_col.rgb = lerp(out_col.rgb, cyan, zone * 0.16 + guides * 0.85);
+            out_col.a = max(out_col.a, zone * 0.16 + guides * 0.85);
+        }
+    }
+
+    return out_col;
 }
 
 technique Draw { pass { vertex_shader = VSDefault(input); pixel_shader = PSComposite(input); } }

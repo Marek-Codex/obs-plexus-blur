@@ -3,6 +3,7 @@ uniform texture2d image;
 uniform float2 texel_size;
 uniform float2 direction;
 uniform float radius;
+uniform int edge_mode; // 0 Clamp, 1 Transparent
 uniform float2 frame_size;
 uniform float2 blur_center;
 uniform float focus_width;
@@ -10,6 +11,12 @@ uniform float focus_feather;
 uniform float2 focus_direction;
 
 sampler_state linear_clamp { Filter = Linear; AddressU = Clamp; AddressV = Clamp; };
+sampler_state linear_border {
+    Filter = Linear;
+    AddressU = Border;
+    AddressV = Border;
+    BorderColor = 00000000;
+};
 
 struct VertData { float4 pos : POSITION; float2 uv : TEXCOORD0; };
 VertData VSDefault(VertData input)
@@ -20,17 +27,22 @@ VertData VSDefault(VertData input)
     return output;
 }
 
+float4 sample_img(texture2d tex, float2 uv)
+{
+    return (edge_mode != 0) ? tex.Sample(linear_border, uv) : tex.Sample(linear_clamp, uv);
+}
+
 float4 box_sample(float2 uv, float2 step_dir)
 {
     float bounded = min(radius, 64.0);
-    float4 color = image.Sample(linear_clamp, uv);
+    float4 color = sample_img(image, uv);
     float total = 1.0;
     for (int d = 1; d <= 64; d += 2) {
         if (float(d) > bounded) break;
         float coverage = min(2.0, bounded - float(d) + 1.0);
         float offset = float(d) + 0.5 * max(coverage - 1.0, 0.0);
-        color += image.Sample(linear_clamp, uv + step_dir * offset) * coverage;
-        color += image.Sample(linear_clamp, uv - step_dir * offset) * coverage;
+        color += sample_img(image, uv + step_dir * offset) * coverage;
+        color += sample_img(image, uv - step_dir * offset) * coverage;
         total += 2.0 * coverage;
     }
     return color / total;
