@@ -56,8 +56,27 @@ enum class MaskChannel : int {
     Luminance = 1,
 };
 
+enum class BlendMode : int {
+    Normal = 0,
+    DreamyGlow = 1,
+    OrtonGlow = 2,
+    Lighten = 3,
+};
+
+enum class ProcessingScale : int {
+    Full = 0,
+    Half = 1,
+    Quarter = 2,
+};
+
+enum class EdgeMode : int {
+    Clamp = 0,
+    Transparent = 1,
+};
+
 struct MaskSettings {
-    MaskType type = MaskType::None;
+    bool enabled = false;
+    MaskType type = MaskType::Rectangle;
     MaskChannel channel = MaskChannel::Alpha;
     bool invert = false;
     float cropLeft = 0.0f;
@@ -73,8 +92,11 @@ struct MaskSettings {
     std::string sourceName;
     std::string imagePath;
 
-    bool needsMaskTexture() const { return type == MaskType::Source || type == MaskType::Image; }
-    bool enabled() const { return type != MaskType::None; }
+    bool isActive() const { return enabled && type != MaskType::None; }
+    bool needsMaskTexture() const
+    {
+        return isActive() && (type == MaskType::Source || type == MaskType::Image);
+    }
 };
 
 struct GlassSettings {
@@ -82,15 +104,22 @@ struct GlassSettings {
     uint32_t tintColorObs = 0xFF0E0C0B; // OBS color is ABGR
     float tintOpacity = 35.0f;
     float grain = 20.0f;
+    float prism = 0.0f;
     float borderWidth = 1.5f;
     float borderOpacity = 18.0f;
     float sheen = 22.0f;
 };
 
 struct FilterSnapshot {
-    Algorithm algorithm = Algorithm::Gaussian;
+    Algorithm algorithm = Algorithm::DualKawase;
     BlurType type = BlurType::Area;
     float radius = 12.0f;
+    float mix = 1.0f; // 0..1 global opacity / mix
+    BlendMode blendMode = BlendMode::Normal;
+    ProcessingScale processingScale = ProcessingScale::Full;
+    EdgeMode edgeMode = EdgeMode::Clamp;
+    bool previewOverlay = false;
+
     float angle = 0.0f;
     int quality = 1;
     int passes = 1;
@@ -108,11 +137,17 @@ struct FilterSnapshot {
     float focusWidth = 0.2f;
     float focusFeather = 0.3f;
 
+    bool bgEnabled = false;
     BackgroundMode bgMode = BackgroundMode::None;
     std::string bgSourceName;
 
     GlassSettings glass;
     MaskSettings mask;
+
+    bool bgActive() const
+    {
+        return bgEnabled && bgMode != BackgroundMode::None && !bgSourceName.empty();
+    }
 };
 
 } // namespace plexus::blur
