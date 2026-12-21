@@ -2,6 +2,28 @@
 
 All notable changes to **OBS Plexus Blur** are documented in this file.
 
+## [1.1.0] — 2026-12-21
+
+### Added
+- **Basic + Expandable Advanced Native UI (zero Qt6):**
+  - Clean default view with only **Quick Preset**, **Algorithm**, **Blur Type**, **Amount / Radius**, and **Opacity / Mix (%)** (plus the primary knob when relevant).
+  - Expandable **`Show Advanced Blur Settings`** toggle revealing Blend Mode, Processing Resolution, Edge Handling, Quality, Passes, Pixel/Bokeh/Bilateral/Temporal tuning, Focus Center/Feather, and Preview Overlay.
+  - Checkable collapsible groups (`OBS_GROUP_CHECKABLE`) for **Background Compositing**, **Frosted Glass / Acrylic**, and **Effect Mask** with full backward compatibility for v1.0.0 scenes.
+- **Opacity / Mix (`0–100%`) & Blend Modes:** Global mix control plus *Normal*, *Dreamy Glow (Screen)*, *Orton Glow (Soft-Light Bloom)*, and *Lighten* (premultiplied-alpha safe).
+- **Processing Resolution Scaling (`Full 100%` / `Half 50%` / `Quarter 25%`):** `4×–16×` GPU speedup for heavy Bokeh, Bilateral, Gaussian, Dual Kawase, Box, and Tent blurs.
+- **Edge Handling (`Clamp` vs `Transparent Border`):** Eliminates edge smearing and dark borders on transparent overlays and masked cards.
+- **Prism Fringe / Chromatic Shift (`0–100%`):** Radial RGB dispersion built into Frosted Glass / Acrylic mode.
+- **Visual Mask & Focus Zone Preview Overlay:** Toggleable `#3CA0FF` Plexus cyan tint + 2 px analytic edge/focus guide lines for positioning Crop, Rectangle, Circle, Source/Image masks, Tilt-Shift bands, and Radial Focus rings.
+- **2 New Quick Presets (9 total):** *Dreamy Orton Glow* and *Prism Frosted Card* (and *Cinema Bokeh* now defaults to Half-Res for effortless 60 fps).
+
+### Changed & Optimized
+- **Cached Rust Kernels on Graphics Thread:** `GaussianKernel`, `BokehTapSet`, and `KawasePlan` are now cached by input key for zero steady-state per-frame CPU/FFI math.
+- **Direct Composite Draw (Zero Extra RT & Blit):** Removed the intermediate `composite` render target — `composite.effect` draws straight to OBS's output, saving a full-resolution GPU pass every frame.
+- **Automatic VRAM Target Reclamation:** Inactive render targets (`levels[0..8]`, `history`, `bgRender`, `merged`, `maskRender`, `downscale`) are freed immediately on mode switch instead of staying resident until destroy.
+- **True HDR / 10-bit Precision (`GS_RGBA16F`):** Automatically upgrades internal targets to `GS_RGBA16F` for `GS_CS_709_EXTENDED` / `GS_CS_709_SCRGB` sources to prevent highlight clipping and gradient banding.
+- **Frosted Glass & Background at `Radius = 0`:** Glass tint/border/sheen/prism and Background compositing remain active even when blur radius is animated down to `0`.
+- **Preset Hygiene:** Selecting a preset updates algorithm slider limits *before* writing radius and resets neutral overrides (`angle`, `center`, `mask_invert`, `preview_overlay`, `bg_enabled`) so previous tweaks never bleed over.
+
 ## [1.0.0] — 2026-12-21
 
 ### Added
