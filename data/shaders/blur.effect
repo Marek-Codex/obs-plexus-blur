@@ -1,4 +1,4 @@
-// Plexus Blur v1.1.0 — Core Gaussian, Dual Kawase, Mix & Cinema Bokeh shader.
+// Plexus Blur v1.1.1 — Core Gaussian, Dual Kawase, Mix & Cinema Bokeh shader.
 
 uniform float4x4 ViewProj;
 uniform texture2d image;

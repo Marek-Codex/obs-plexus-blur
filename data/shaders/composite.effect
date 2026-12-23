@@ -1,4 +1,4 @@
-// Unified final composite pass (v1.1.0):
+// Unified final composite pass (v1.1.1):
 // Premultiplied-alpha Masking + Blend Modes + Opacity Mix + Frosted Glass / Prism Fringe + Preview Overlay.
 
 uniform float4x4 ViewProj;

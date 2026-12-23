@@ -3,28 +3,33 @@
     Builds, audits, and packages OBS Plexus Blur (portable zip + Inno Setup 6 installer + SHA256SUMS.txt).
 #>
 [CmdletBinding()]
-param()
+param(
+    [switch]$SkipBuild
+)
 
 $ErrorActionPreference = "Stop"
-$Version = "1.1.0"
+$Version = "1.1.1"
 $Root = Split-Path -Parent $PSScriptRoot
 $DistDir = Join-Path $Root "dist"
 $StageRoot = Join-Path $DistDir "stage"
 $PluginStage = Join-Path $StageRoot "obs-plexus-blur"
-$BinStage = Join-Path $PluginStage "bin\64bit"
 $LocaleStage = Join-Path $PluginStage "data\locale"
 $ShadersStage = Join-Path $PluginStage "data\shaders"
+$BuildDll = Join-Path $Root ".build\msvc\obs-plexus-blur.dll"
 
-Write-Host "==> Building release artifacts..."
-& (Join-Path $Root "scripts\build.ps1")
-if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+if (-not $SkipBuild) {
+    Write-Host "==> Building release artifacts..."
+    & (Join-Path $Root "scripts\build.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+}
+if (-not (Test-Path $BuildDll)) { throw "Missing built DLL at $BuildDll" }
 
 if (Test-Path $DistDir) {
     Remove-Item -Recurse -Force $DistDir
 }
-New-Item -ItemType Directory -Force -Path $BinStage, $LocaleStage, $ShadersStage | Out-Null
+New-Item -ItemType Directory -Force -Path $PluginStage, $LocaleStage, $ShadersStage | Out-Null
 
-Copy-Item -Path (Join-Path $Root ".build\msvc\obs-plexus-blur.dll") -Destination (Join-Path $BinStage "obs-plexus-blur.dll") -Force
+Copy-Item -Path $BuildDll -Destination (Join-Path $PluginStage "obs-plexus-blur.dll") -Force
 Copy-Item -Path (Join-Path $Root "data\locale\en-US.ini") -Destination (Join-Path $LocaleStage "en-US.ini") -Force
 Copy-Item -Path (Join-Path $Root "data\shaders\*.effect") -Destination $ShadersStage -Force
 Copy-Item -Path (Join-Path $Root "LICENSE") -Destination (Join-Path $StageRoot "LICENSE") -Force
@@ -44,7 +49,7 @@ $dumpbin = Get-ChildItem -Path (Join-Path $vsPath "VC\Tools\MSVC") -Recurse -Fil
 
 if ($dumpbin) {
     Write-Host "==> Auditing PE exports and imports..."
-    $DllPath = Join-Path $BinStage "obs-plexus-blur.dll"
+    $DllPath = Join-Path $PluginStage "obs-plexus-blur.dll"
     $Exports = & $dumpbin /NOLOGO /EXPORTS $DllPath
     $RequiredExports = @(
         "obs_module_set_pointer",
@@ -88,8 +93,10 @@ $Iscc = @(
     "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $Iscc) { throw "Inno Setup 6 (ISCC.exe) not found." }
-& $Iscc "/DAppVersion=$Version" (Join-Path $PSScriptRoot "obs-plexus-blur.iss")
+& $Iscc "/DAppVersion=$Version" "/DStageRoot=$StageRoot" "/DOutputDir=$DistDir" (Join-Path $PSScriptRoot "obs-plexus-blur.iss")
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+
+if (Test-Path $StageRoot) { Remove-Item -Recurse -Force $StageRoot }
 
 Write-Host "==> Writing SHA256SUMS.txt..."
 $SumFile = Join-Path $DistDir "SHA256SUMS.txt"

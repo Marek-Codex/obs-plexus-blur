@@ -22,7 +22,7 @@ EXPORT const char *obs_module_author(void)
 bool obs_module_load(void)
 {
     register_plexus_blur_filter();
-    blog(LOG_INFO, "[obs-plexus-blur] Loaded Plexus Blur v1.0.0");
+    blog(LOG_INFO, "[obs-plexus-blur] Loaded Plexus Blur v1.1.1");
     return true;
 }
 

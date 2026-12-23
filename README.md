@@ -32,7 +32,7 @@
 | **Bokeh** | Cinematic out-of-focus specular bloom | Golden-angle Vogel disk (`16 / 32 / 64` taps) + highlight boost |
 | **Temporal** | Motion trails & dreamy echo | Frame blending with automatic scene-change rejection |
 
-## Highlights (v1.1.0)
+## Highlights (v1.1.1)
 
 - **Clean Basic + Expandable Advanced UI:** Always-visible essentials (*Quick Preset*, *Algorithm*, *Blur Type*, *Amount / Radius*, *Opacity / Mix*), plus **`Show Advanced Blur Settings`** and collapsible checkable groups for **Background Compositing**, **Frosted Glass / Acrylic**, and **Effect Mask**.
 - **Blend Modes & Opacity Mix:** Fade blur seamlessly (`0–100%`) or stack **Dreamy Glow (Screen)**, **Orton Glow (Soft-Light Bloom)**, and **Lighten**.
@@ -58,7 +58,8 @@
 
 ## Quick Start
 
-1. Download **`obs-plexus-blur-1.1.0-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-plexus-blur/releases), close OBS Studio, and run it *(or extract the portable `.zip` into `C:\ProgramData\obs-studio\plugins\`)*.
+1. Download **`obs-plexus-blur-1.1.1-windows-x64-installer.exe`** from [Releases](https://github.com/Marek-Codex/obs-plexus-blur/releases), close OBS Studio, and run it.
+   - Or use the portable `.zip`: extract `obs-plexus-blur` (`obs-plexus-blur.dll` + `data\`) into `C:\ProgramData\obs-studio\plugins\` for standard Windows OBS, or into `<OBS root>\plugins\` for **Portable OBS (`portable_mode` / `--portable`)** *(which ignores `ProgramData`)*. If upgrading via ZIP from an older release, delete any legacy `obs-plexus-blur\bin\64bit\` folder after extracting.
 2. Right-click any video source or scene in OBS Studio → **Filters** → **Effect Filters** → **`+`** → **`Plexus Blur`**.
 3. Pick a **Quick Preset** or tweak the basic controls — check **`Show Advanced Blur Settings`** or any collapsible group whenever you want deeper control.
 
